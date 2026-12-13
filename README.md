@@ -81,6 +81,15 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 - Liveness check: `http://localhost:8000/health`
 - Readiness & DB check: `http://localhost:8000/ready`
 - Swagger UI: `http://localhost:8000/docs`
+- Auth & RBAC endpoints: `POST /api/v1/auth/login`, `POST /api/v1/auth/register`, `GET /api/v1/auth/me`, `GET/POST /api/v1/users`, `GET /api/v1/customers`, `GET /api/v1/invoices`, `GET /api/v1/audit-logs`
+
+Run backend migrations and seed demo data:
+
+```bash
+cd backend
+alembic upgrade head
+python -m app.database.seed
+```
 
 Run backend checks:
 
