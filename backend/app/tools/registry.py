@@ -187,20 +187,21 @@ class ToolRegistry:
         tool_name: str,
         details: dict[str, Any],
     ) -> None:
-        try:
-            entry = AuditLog(
-                run_id=context.run_id,
-                actor_user_id=context.user.id,
-                actor_type="user",
-                event_type=event_type,
-                resource_type="tool",
-                resource_id=tool_name,
-                details=details,
-                correlation_id=context.correlation_id or get_correlation_id(),
-            )
-            context.session.add(entry)
-            await context.session.commit()
-        except Exception as exc:
-            # Never mask the original tool error if DB is unavailable during audit write
-            await context.session.rollback()
-            logger.warning("tool_audit_log_failed", tool_name=tool_name, error=str(exc))
+        async with context.session_lock:
+            try:
+                entry = AuditLog(
+                    run_id=context.run_id,
+                    actor_user_id=context.user.id,
+                    actor_type="user",
+                    event_type=event_type,
+                    resource_type="tool",
+                    resource_id=tool_name,
+                    details=details,
+                    correlation_id=context.correlation_id or get_correlation_id(),
+                )
+                context.session.add(entry)
+                await context.session.commit()
+            except Exception as exc:
+                # Never mask the original tool error if DB is unavailable during audit write
+                await context.session.rollback()
+                logger.warning("tool_audit_log_failed", tool_name=tool_name, error=str(exc))

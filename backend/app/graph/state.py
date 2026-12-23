@@ -89,6 +89,10 @@ class AgentError(BaseModel):
     timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
+def _keep_latest(_left: str | None, right: str | None) -> str | None:
+    return right
+
+
 class AgentState(TypedDict):
     """Typed shared state for LangGraph multi-agent orchestration."""
 
@@ -99,7 +103,7 @@ class AgentState(TypedDict):
 
     task_plan: TaskPlan | None
     current_stage: str
-    selected_agent: str | None
+    selected_agent: Annotated[str | None, _keep_latest]
 
     iteration_count: int
     max_iterations: int

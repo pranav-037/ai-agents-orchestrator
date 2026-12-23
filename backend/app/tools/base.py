@@ -1,6 +1,7 @@
+import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from fastapi import status
@@ -108,6 +109,7 @@ class ToolContext:
     run_id: uuid.UUID | None = None
     approval_granted: bool = False
     correlation_id: str | None = None
+    session_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 ToolHandler = Callable[[Any, ToolContext], Awaitable[Any]]

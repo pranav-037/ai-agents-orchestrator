@@ -1,6 +1,7 @@
 from typing import Any
 
 from app.agents.runtime import AgentRuntime
+from app.core.errors import AppError
 from app.graph.state import AgentError, AgentState, ResearchResult
 from app.tools.base import ToolError
 
@@ -58,7 +59,7 @@ class ResearchAgent:
                     if data.get("insufficient_evidence"):
                         insufficient_any = True
                         evidence_gaps.append(f"Insufficient document evidence for '{query}'.")
-            except ToolError as exc:
+            except (ToolError, AppError) as exc:
                 return {
                     "selected_agent": self.name,
                     "tool_call_count": tool_calls_used,

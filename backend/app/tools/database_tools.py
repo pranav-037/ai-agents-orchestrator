@@ -51,7 +51,8 @@ async def _handle_get_overdue_invoices(
         if args.customer_id is not None:
             stmt = stmt.where(Invoice.customer_id == args.customer_id)
 
-        rows = (await context.session.execute(stmt)).all()
+        async with context.session_lock:
+            rows = (await context.session.execute(stmt)).all()
     except SQLAlchemyError as exc:
         raise ToolExecutionError("get_overdue_invoices", f"Database error: {exc}") from exc
 
@@ -115,7 +116,8 @@ async def _handle_get_customer_details(
             stmt = stmt.where(Customer.id == args.customer_id)
         else:
             stmt = stmt.where(Customer.customer_code == args.customer_code)
-        customer = (await context.session.execute(stmt)).scalar_one_or_none()
+        async with context.session_lock:
+            customer = (await context.session.execute(stmt)).scalar_one_or_none()
     except SQLAlchemyError as exc:
         raise ToolExecutionError("get_customer_details", f"Database error: {exc}") from exc
 
@@ -173,16 +175,17 @@ async def _handle_get_invoice_summary(
             stmt = stmt.where(Invoice.id == args.invoice_id)
         else:
             stmt = stmt.where(Invoice.invoice_number == args.invoice_number)
-        row = (await context.session.execute(stmt)).first()
-        if row is None:
-            return GetInvoiceSummaryOutput(found=False)
+        async with context.session_lock:
+            row = (await context.session.execute(stmt)).first()
+            if row is None:
+                return GetInvoiceSummaryOutput(found=False)
 
-        invoice, customer_name = row
-        paid_sum = await context.session.scalar(
-            select(func.coalesce(func.sum(Payment.amount), 0)).where(
-                Payment.invoice_id == invoice.id, Payment.status == "settled"
+            invoice, customer_name = row
+            paid_sum = await context.session.scalar(
+                select(func.coalesce(func.sum(Payment.amount), 0)).where(
+                    Payment.invoice_id == invoice.id, Payment.status == "settled"
+                )
             )
-        )
     except SQLAlchemyError as exc:
         raise ToolExecutionError("get_invoice_summary", f"Database error: {exc}") from exc
 
@@ -225,32 +228,33 @@ async def _handle_calculate_outstanding_amount(
     args: CalculateOutstandingAmountInput, context: ToolContext
 ) -> CalculateOutstandingAmountOutput:
     try:
-        customer = await context.session.scalar(
-            select(Customer).where(Customer.id == args.customer_id)
-        )
-        if customer is None:
-            raise ToolExecutionError(
-                "calculate_outstanding_amount", f"Customer '{args.customer_id}' not found."
+        async with context.session_lock:
+            customer = await context.session.scalar(
+                select(Customer).where(Customer.id == args.customer_id)
             )
+            if customer is None:
+                raise ToolExecutionError(
+                    "calculate_outstanding_amount", f"Customer '{args.customer_id}' not found."
+                )
 
-        total_billed_raw = await context.session.scalar(
-            select(func.coalesce(func.sum(Invoice.amount), 0)).where(
-                Invoice.customer_id == args.customer_id,
-                Invoice.status != "void",
+            total_billed_raw = await context.session.scalar(
+                select(func.coalesce(func.sum(Invoice.amount), 0)).where(
+                    Invoice.customer_id == args.customer_id,
+                    Invoice.status != "void",
+                )
             )
-        )
-        total_paid_raw = await context.session.scalar(
-            select(func.coalesce(func.sum(Payment.amount), 0)).where(
-                Payment.customer_id == args.customer_id,
-                Payment.status == "settled",
+            total_paid_raw = await context.session.scalar(
+                select(func.coalesce(func.sum(Payment.amount), 0)).where(
+                    Payment.customer_id == args.customer_id,
+                    Payment.status == "settled",
+                )
             )
-        )
-        overdue_count = await context.session.scalar(
-            select(func.count(Invoice.id)).where(
-                Invoice.customer_id == args.customer_id,
-                Invoice.status == "overdue",
+            overdue_count = await context.session.scalar(
+                select(func.count(Invoice.id)).where(
+                    Invoice.customer_id == args.customer_id,
+                    Invoice.status == "overdue",
+                )
             )
-        )
     except SQLAlchemyError as exc:
         raise ToolExecutionError("calculate_outstanding_amount", f"Database error: {exc}") from exc
 
