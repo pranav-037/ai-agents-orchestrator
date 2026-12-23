@@ -9,6 +9,7 @@ from app.api.routes.auth import router as auth_router
 from app.api.routes.health import router as health_router
 from app.api.routes.records import router as records_router
 from app.api.routes.users import router as users_router
+from app.api.routes.workflows import router as workflows_router
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.database.session import engine
@@ -67,6 +68,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     api_v1.include_router(auth_router)
     api_v1.include_router(users_router)
     api_v1.include_router(records_router)
+    api_v1.include_router(workflows_router)
     app.include_router(api_v1)
 
     return app
