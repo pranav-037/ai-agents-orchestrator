@@ -24,11 +24,10 @@ def _heuristic_plan(user_request: str, permissions: list[str]) -> TaskPlan:
             "overdue",
             "customer",
             "outstanding",
-            "payment",
             "balance",
             "top ",
         )
-    )
+    ) or ("payment" in lower and "payment policy" not in lower)
     needs_report = any(
         kw in lower for kw in ("report", "summary", "summarize", "analyse", "analyze")
     ) or (needs_research and needs_database)

@@ -70,8 +70,10 @@ class ResearchAgent:
                             }
                         )
                     if chunks:
+                        top_excerpt = str(chunks[0].get("text") or "").strip()
                         summaries.append(
-                            f"Retrieved {len(chunks)} relevant document section(s) for '{query}'."
+                            f"Retrieved {len(chunks)} relevant document section(s) for '{query}': "
+                            f"{top_excerpt}"
                         )
                     if data.get("insufficient_evidence"):
                         insufficient_any = True

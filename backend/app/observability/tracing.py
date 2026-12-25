@@ -1,8 +1,8 @@
+import time
+import uuid
 from contextvars import ContextVar
 from datetime import UTC, datetime
-import time
 from typing import Any
-import uuid
 
 import httpx
 
@@ -72,8 +72,14 @@ class TraceContext:
         self._token_spans: Any = None
 
     def __enter__(self) -> "TraceContext":
-        self._token_trace = _active_trace_id.set(self.trace_id)
-        self._token_spans = _recorded_spans.set(self.spans)
+        parent_spans = _recorded_spans.get()
+        if parent_spans is not None:
+            self.spans = parent_spans
+            self._token_trace = None
+            self._token_spans = None
+        else:
+            self._token_trace = _active_trace_id.set(self.trace_id)
+            self._token_spans = _recorded_spans.set(self.spans)
         return self
 
     def __exit__(self, *_args: object) -> None:
