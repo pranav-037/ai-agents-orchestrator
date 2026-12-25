@@ -21,10 +21,14 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
+      - name: Dependency consistency check
+        run: pip check
       - name: Lint with ruff
-        run: ruff check app tests
+        run: ruff check app tests evals
+      - name: Typecheck with mypy
+        run: mypy app evals
       - name: Run pytest
-        run: pytest
+        run: pytest -v
 
   frontend:
     runs-on: ubuntu-latest
@@ -43,6 +47,6 @@ jobs:
       - name: Lint
         run: npm run lint
       - name: Typecheck
-        run: npx tsc --noEmit
+        run: npm run typecheck
       - name: Build
         run: npm run build
