@@ -204,10 +204,22 @@ class SupervisorAgent:
             )
 
         if actions:
-            parts.append(
-                f"Prepared {len(actions)} proposed action(s) awaiting human approval "
-                f"(status: {state.get('approval_status', 'pending')})."
-            )
+            approval_status = state.get("approval_status", "pending")
+            exec_res = state.get("execution_results")
+            if approval_status == "approved" and exec_res is not None:
+                parts.append(
+                    f"Executed {len(actions)} approved action(s): {exec_res}."
+                )
+            elif approval_status == "rejected":
+                parts.append(
+                    f"Proposed action(s) ({len(actions)}) were not executed "
+                    f"(stage: {state.get('current_stage', 'rejected')})."
+                )
+            else:
+                parts.append(
+                    f"Prepared {len(actions)} proposed action(s) awaiting human approval "
+                    f"(status: {approval_status})."
+                )
 
         if errors:
             err_msgs = "; ".join(f"[{e.agent}:{e.code}] {e.message}" for e in errors)

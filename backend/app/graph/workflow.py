@@ -3,8 +3,8 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
-from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import interrupt
 
 from app.agents.action import ActionAgent
 from app.agents.database import DatabaseAgent
@@ -12,6 +12,7 @@ from app.agents.report import ReportAgent
 from app.agents.research import ResearchAgent
 from app.agents.runtime import AgentRuntime
 from app.agents.supervisor import SupervisorAgent
+from app.graph.checkpointer import get_checkpointer
 from app.graph.state import AgentError, AgentState
 
 
@@ -95,6 +96,50 @@ def route_after_report(state: AgentState) -> str:
     return "supervisor_finalize"
 
 
+def route_after_action(state: AgentState) -> str:
+    """Route to human_approval interrupt when proposed actions require approval."""
+    if state.get("current_stage") == "error":
+        return "error_handler"
+    proposed = state.get("proposed_actions") or []
+    if any(a.requires_approval for a in proposed):
+        return "human_approval"
+    return "supervisor_finalize"
+
+
+async def human_approval_node(state: AgentState) -> dict[str, Any]:
+    """Pause workflow via LangGraph interrupt until a human decision is submitted."""
+    proposed = state.get("proposed_actions") or []
+    decision_payload = interrupt(
+        {
+            "task_id": state["task_id"],
+            "pending_actions": [a.model_dump(mode="json") for a in proposed],
+        }
+    )
+
+    decision = str(decision_payload.get("decision", "rejected"))
+    exec_results = decision_payload.get("execution_results")
+    if decision == "approved":
+        return {
+            "current_stage": "action_executed",
+            "approval_status": "approved",
+            "execution_results": exec_results,
+            "execution_trace": ["human_approval:approved"],
+        }
+    if decision == "cancelled":
+        return {
+            "current_stage": "cancelled",
+            "approval_status": "rejected",
+            "execution_results": exec_results,
+            "execution_trace": ["human_approval:cancelled"],
+        }
+    return {
+        "current_stage": "rejected",
+        "approval_status": "rejected",
+        "execution_results": exec_results,
+        "execution_trace": [f"human_approval:{decision}"],
+    }
+
+
 async def error_handler_node(state: AgentState) -> dict[str, Any]:
     """Normalize fatal errors before Supervisor finalization."""
     return {
@@ -124,6 +169,7 @@ def build_workflow_graph(
     )
     graph.add_node("report_agent", _wrap_with_timeout("report_agent", report.run, runtime))
     graph.add_node("action_agent", _wrap_with_timeout("action_agent", action.run, runtime))
+    graph.add_node("human_approval", human_approval_node)
     graph.add_node("error_handler", error_handler_node)
     graph.add_node(
         "supervisor_finalize", _wrap_with_timeout("supervisor", supervisor.finalize, runtime)
@@ -167,9 +213,18 @@ def build_workflow_graph(
         },
     )
 
-    graph.add_edge("action_agent", "supervisor_finalize")
+    graph.add_conditional_edges(
+        "action_agent",
+        route_after_action,
+        {
+            "human_approval": "human_approval",
+            "supervisor_finalize": "supervisor_finalize",
+            "error_handler": "error_handler",
+        },
+    )
+    graph.add_edge("human_approval", "supervisor_finalize")
     graph.add_edge("error_handler", "supervisor_finalize")
     graph.add_edge("supervisor_finalize", END)
 
-    saver = checkpointer if checkpointer is not None else MemorySaver()
+    saver = checkpointer if checkpointer is not None else get_checkpointer()
     return graph.compile(checkpointer=saver)

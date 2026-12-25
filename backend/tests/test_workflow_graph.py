@@ -74,7 +74,7 @@ async def test_end_to_end_example_workflow_parallel_and_approval_persisted(
     assert any(t.startswith("research_agent:") for t in trace)
     assert "report_agent:generated" in trace
     assert any(t.startswith("action_agent:proposed=") for t in trace)
-    assert "supervisor_finalize:completed" in trace
+    assert "__interrupt__" in final_state
 
     # Verify Approval rows persisted in DB
     approvals = (

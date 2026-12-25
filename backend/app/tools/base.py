@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.database.models import User
+from app.integrations.actions import EmailProvider, TicketProvider
 from app.integrations.llm_gateway import LLMGateway
 from app.integrations.nexus_knowledge import NexusKnowledgeClient
 from app.security.rbac import Permission
@@ -106,6 +107,8 @@ class ToolContext:
     session: AsyncSession
     llm_gateway: LLMGateway | None = None
     knowledge_client: NexusKnowledgeClient | None = None
+    email_provider: EmailProvider | None = None
+    ticket_provider: TicketProvider | None = None
     run_id: uuid.UUID | None = None
     approval_granted: bool = False
     correlation_id: str | None = None

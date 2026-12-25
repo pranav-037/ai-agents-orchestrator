@@ -67,6 +67,19 @@ class Settings(BaseSettings):
     langfuse_secret_key: str = ""
     langfuse_host: str = "https://cloud.langfuse.com"
 
+    # External Action Integrations
+    email_provider: Literal["disabled", "smtp", "webhook"] = "disabled"
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_use_tls: bool = True
+    email_from: str = "noreply@nexus-agents.local"
+    email_webhook_url: str = ""
+    ticket_provider: Literal["disabled", "webhook"] = "disabled"
+    ticket_webhook_url: str = ""
+    action_timeout_seconds: float = Field(default=15.0, ge=1.0, le=120.0)
+
     @field_validator("cors_origins")
     @classmethod
     def validate_cors_origins(cls, value: str) -> str:

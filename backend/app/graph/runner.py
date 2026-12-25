@@ -1,6 +1,9 @@
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
+from langgraph.types import Command
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.runtime import AgentRuntime
@@ -101,12 +104,19 @@ async def execute_workflow(
     proposed_actions = final_state.get("proposed_actions") or []
     errors = final_state.get("errors") or []
 
-    run_record.execution_plan = plan.model_dump(mode="json") if plan else None
+    run_record.execution_plan = plan.model_dump(mode="json") if plan else {}
+    if run_record.execution_plan is not None:
+        run_record.execution_plan["thread_id"] = thread_id
     run_record.final_report = report.model_dump(mode="json") if report else None
     run_record.final_response = final_state.get("final_response")
 
     if proposed_actions:
         run_record.status = "awaiting_approval"
+        if not run_record.final_response:
+            run_record.final_response = (
+                f"Workflow paused awaiting human approval for {len(proposed_actions)} "
+                "proposed action(s)."
+            )
         for action in proposed_actions:
             session.add(
                 Approval(
@@ -144,6 +154,63 @@ async def execute_workflow(
             correlation_id=corr_id,
         )
     )
+    await session.commit()
+    await session.refresh(run_record)
+    return run_record, final_state
+
+
+async def resume_workflow(
+    run_id: uuid.UUID,
+    decision: str,
+    user: User,
+    session: AsyncSession,
+    execution_results: dict[str, Any] | None = None,
+) -> tuple[AgentRun, AgentState | None]:
+    """Resume an interrupted LangGraph workflow from its persisted checkpoint."""
+    run_record = await session.scalar(select(AgentRun).where(AgentRun.id == run_id))
+    if run_record is None:
+        raise ValueError(f"Workflow run '{run_id}' not found.")
+
+    thread_id = str(run_id)
+    if isinstance(run_record.execution_plan, dict) and run_record.execution_plan.get("thread_id"):
+        thread_id = str(run_record.execution_plan["thread_id"])
+
+    registry = build_default_registry()
+    tool_ctx = ToolContext(
+        user=user,
+        session=session,
+        run_id=run_id,
+        approval_granted=(decision == "approved"),
+        correlation_id=run_record.correlation_id,
+    )
+    runtime = AgentRuntime(tool_registry=registry, tool_context=tool_ctx)
+    compiled = build_workflow_graph(runtime=runtime)
+
+    config = {"configurable": {"thread_id": thread_id}}
+    snapshot = await compiled.aget_state(config)
+    final_state: AgentState | None = None
+    if snapshot and snapshot.next:
+        final_state = await compiled.ainvoke(
+            Command(
+                resume={
+                    "decision": decision,
+                    "execution_results": execution_results,
+                }
+            ),
+            config=config,
+        )
+        run_record.final_response = final_state.get("final_response")
+
+    if decision == "approved":
+        run_record.status = "completed"
+        run_record.completed_at = datetime.now(UTC)
+    elif decision == "cancelled":
+        run_record.status = "cancelled"
+        run_record.completed_at = datetime.now(UTC)
+    else:
+        run_record.status = "rejected"
+        run_record.completed_at = datetime.now(UTC)
+
     await session.commit()
     await session.refresh(run_record)
     return run_record, final_state
