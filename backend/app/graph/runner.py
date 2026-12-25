@@ -14,6 +14,7 @@ from app.graph.workflow import build_workflow_graph
 from app.integrations.llm_gateway import LLMGateway
 from app.integrations.nexus_knowledge import NexusKnowledgeClient
 from app.observability.logging import get_correlation_id
+from app.observability.tracing import TraceContext, export_trace_to_langfuse, record_span
 from app.security.rbac import get_permissions_for_role
 from app.tools.base import ToolContext
 from app.tools.catalog import build_default_registry
@@ -94,10 +95,27 @@ async def execute_workflow(
         "final_response": None,
     }
 
-    final_state: AgentState = await compiled.ainvoke(
-        initial_state,
-        config={"configurable": {"thread_id": thread_id}},
-    )
+    with TraceContext(
+        trace_id=str(run_id),
+        name="nexus_agents_workflow",
+        user_id=str(user.id),
+        session_id=thread_id,
+        metadata={"role": role_name, "correlation_id": corr_id},
+    ) as trace:
+        final_state: AgentState = await compiled.ainvoke(
+            initial_state,
+            config={"configurable": {"thread_id": thread_id}},
+        )
+        for step in final_state.get("execution_trace") or []:
+            record_span(span_type="agent_transition", name=str(step))
+        for err in final_state.get("errors") or []:
+            record_span(
+                span_type="error",
+                name=f"{err.agent}:{err.code}",
+                status="error",
+                metadata={"message": err.message},
+            )
+    await export_trace_to_langfuse(trace, settings=settings)
 
     plan = final_state.get("task_plan")
     report = final_state.get("report_data")

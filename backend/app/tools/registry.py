@@ -1,4 +1,5 @@
 import asyncio
+import time
 from typing import Any
 
 from fastapi import status
@@ -7,6 +8,7 @@ from pydantic import BaseModel, ValidationError
 from app.core.errors import AppError
 from app.database.models import AuditLog, User
 from app.observability.logging import get_correlation_id, get_logger
+from app.observability.tracing import record_span
 from app.security.rbac import get_permissions_for_role
 from app.tools.base import (
     ToolApprovalRequiredError,
@@ -133,12 +135,21 @@ class ToolRegistry:
             raise ToolApprovalRequiredError(tool_name)
 
         # 5. Execute handler with bounded timeout
+        started = time.perf_counter()
         try:
             raw_output = await asyncio.wait_for(
                 tool.handler(validated_input, context),
                 timeout=tool.timeout_seconds,
             )
         except TimeoutError as exc:
+            duration_ms = max(int((time.perf_counter() - started) * 1000), 0)
+            record_span(
+                span_type="tool",
+                name=tool_name,
+                duration_ms=duration_ms,
+                status="error",
+                metadata={"error": "timeout"},
+            )
             logger.error("tool_timeout", tool_name=tool_name, timeout=tool.timeout_seconds)
             await self._record_audit(
                 context=context,
@@ -147,11 +158,35 @@ class ToolRegistry:
                 details={"error": "timeout", "timeout_seconds": tool.timeout_seconds},
             )
             raise ToolTimeoutError(tool_name, tool.timeout_seconds) from exc
-        except ToolError:
+        except ToolError as exc:
+            duration_ms = max(int((time.perf_counter() - started) * 1000), 0)
+            record_span(
+                span_type="tool",
+                name=tool_name,
+                duration_ms=duration_ms,
+                status="error",
+                metadata={"error": exc.code},
+            )
             raise
-        except AppError:
+        except AppError as exc:
+            duration_ms = max(int((time.perf_counter() - started) * 1000), 0)
+            record_span(
+                span_type="tool",
+                name=tool_name,
+                duration_ms=duration_ms,
+                status="error",
+                metadata={"error": exc.code},
+            )
             raise
         except Exception as exc:
+            duration_ms = max(int((time.perf_counter() - started) * 1000), 0)
+            record_span(
+                span_type="tool",
+                name=tool_name,
+                duration_ms=duration_ms,
+                status="error",
+                metadata={"error": str(exc)},
+            )
             logger.exception("tool_execution_failed", tool_name=tool_name, error=str(exc))
             await self._record_audit(
                 context=context,
@@ -160,6 +195,8 @@ class ToolRegistry:
                 details={"error": str(exc)},
             )
             raise ToolExecutionError(tool_name, str(exc)) from exc
+
+        duration_ms = max(int((time.perf_counter() - started) * 1000), 0)
 
         # 6. Validate returned result
         try:
@@ -172,6 +209,13 @@ class ToolRegistry:
             raise ToolOutputValidationError(tool_name, str(exc)) from exc
 
         # 7. Record execution event
+        record_span(
+            span_type="tool",
+            name=tool_name,
+            duration_ms=duration_ms,
+            status="ok",
+            metadata={"category": tool.category},
+        )
         await self._record_audit(
             context=context,
             event_type="tool_executed",

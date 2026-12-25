@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 from typing import Any, Literal, TypeVar
 
 import httpx
@@ -8,6 +9,7 @@ from pydantic import BaseModel, Field, ValidationError
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.observability.logging import get_logger
+from app.observability.tracing import record_span
 
 logger = get_logger(__name__)
 
@@ -175,32 +177,46 @@ class LLMGateway:
     ) -> LLMResponse:
         attempts = self._settings.llm_max_retries + 1
         last_error: Exception | None = None
+        started = time.perf_counter()
 
         for attempt in range(1, attempts + 1):
             try:
                 if self._settings.llm_provider == "ollama":
-                    return await self._call_ollama(
+                    res = await self._call_ollama(
                         messages=messages,
                         model=model,
                         temperature=temperature,
                         json_schema=json_schema,
                         tools=tools,
                     )
-                return await self._call_openai_compatible(
-                    messages=messages,
-                    model=model,
-                    temperature=temperature,
-                    json_schema=json_schema,
-                    schema_name=schema_name,
-                    tools=tools,
+                else:
+                    res = await self._call_openai_compatible(
+                        messages=messages,
+                        model=model,
+                        temperature=temperature,
+                        json_schema=json_schema,
+                        schema_name=schema_name,
+                        tools=tools,
+                    )
+                record_span(
+                    span_type="llm",
+                    name=f"llm:{self._settings.llm_provider}:{res.model}",
+                    duration_ms=max(int((time.perf_counter() - started) * 1000), 0),
+                    status="ok",
+                    metadata={"provider": res.provider, "model": res.model, "attempt": attempt},
+                    usage=res.usage,
                 )
-            except LLMTimeoutError as exc:
+                return res
+            except (LLMTimeoutError, LLMProviderError) as exc:
                 last_error = exc
                 if attempt >= attempts:
-                    raise
-            except LLMProviderError as exc:
-                last_error = exc
-                if attempt >= attempts:
+                    record_span(
+                        span_type="llm",
+                        name=f"llm:{self._settings.llm_provider}:{model}",
+                        duration_ms=max(int((time.perf_counter() - started) * 1000), 0),
+                        status="error",
+                        metadata={"provider": self._settings.llm_provider, "error": exc.code},
+                    )
                     raise
             await asyncio.sleep(min(0.5 * attempt, 2.0))
 
