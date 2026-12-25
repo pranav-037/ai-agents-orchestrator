@@ -7,7 +7,7 @@ from app.tools.base import ToolError
 
 
 class ResearchAgent:
-    """Retrieves enterprise policy and document evidence via registered knowledge tools."""
+    """Retrieves enterprise policy and document evidence via Nexus Knowledge tools."""
 
     name = "research_agent"
 
@@ -38,9 +38,11 @@ class ResearchAgent:
                     data = result.model_dump()
                     citations = data.get("citations") or []
                     all_citations.extend(citations)
-                    if data.get("summary"):
-                        summaries.append(str(data["summary"]))
-                    if data.get("insufficient_evidence"):
+                    if data.get("direct_answer"):
+                        summaries.append(str(data["direct_answer"]))
+                    for warning in data.get("warnings") or []:
+                        evidence_gaps.append(str(warning))
+                    if not data.get("sufficient_evidence", False):
                         insufficient_any = True
                         evidence_gaps.append(f"Insufficient policy evidence for '{query}'.")
                 else:
@@ -52,10 +54,25 @@ class ResearchAgent:
                     )
                     tool_calls_used += 1
                     data = result.model_dump()
-                    chunks = data.get("chunks") or []
-                    all_citations.extend(chunks)
-                    if data.get("answer"):
-                        summaries.append(str(data["answer"]))
+                    chunks = data.get("results") or []
+                    for idx, chunk in enumerate(chunks, start=1):
+                        all_citations.append(
+                            {
+                                "citation_id": idx,
+                                "doc_id": chunk.get("doc_id"),
+                                "filename": chunk.get("filename"),
+                                "section_title": chunk.get("section_title", "Document"),
+                                "section_path": chunk.get("section_path", []),
+                                "page_start": chunk.get("page_start"),
+                                "page_end": chunk.get("page_end"),
+                                "excerpt": chunk.get("text", ""),
+                                "score": chunk.get("score"),
+                            }
+                        )
+                    if chunks:
+                        summaries.append(
+                            f"Retrieved {len(chunks)} relevant document section(s) for '{query}'."
+                        )
                     if data.get("insufficient_evidence"):
                         insufficient_any = True
                         evidence_gaps.append(f"Insufficient document evidence for '{query}'.")

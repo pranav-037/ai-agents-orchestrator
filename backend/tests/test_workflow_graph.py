@@ -32,18 +32,21 @@ async def test_end_to_end_example_workflow_parallel_and_approval_persisted(
         return httpx.Response(
             200,
             json={
-                "answer": "Payment terms are Net 30. Send reminders after 15 days.",
-                "chunks": [
+                "query": "Company policy regarding: payment policy",
+                "sufficient_evidence": True,
+                "direct_answer": "Payment terms are Net 30. Send reminders after 15 days.",
+                "citations": [
                     {
-                        "chunk_id": "chk-pay-1",
-                        "document_id": "doc-pay-policy",
-                        "document_title": "Company Payment Policy",
-                        "source_uri": "kb://policies/payment",
-                        "content": "Net 30 terms; send reminders at 15+ days overdue.",
-                        "score": 0.92,
+                        "citation_id": 1,
+                        "doc_id": "doc-pay-policy",
+                        "filename": "company-payment-policy.pdf",
+                        "section_title": "Overdue Policy",
+                        "page_start": 1,
+                        "excerpt": "Net 30 terms; send reminders at 15+ days overdue.",
                     }
                 ],
-                "total_matches": 1,
+                "retrieval_mode": "hybrid",
+                "retrieved_chunks_count": 1,
             },
         )
 

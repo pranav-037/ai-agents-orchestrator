@@ -116,22 +116,55 @@ async def test_knowledge_tools_preserve_citations_and_flag_gaps(
     registry = build_default_registry()
 
     def _handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/api/v1/generate"):
+            return httpx.Response(
+                200,
+                json={
+                    "query": "Company policy regarding: collections",
+                    "sufficient_evidence": True,
+                    "direct_answer": "Collections start at 15 days overdue.",
+                    "citations": [
+                        {
+                            "citation_id": 1,
+                            "doc_id": "doc-policy-1",
+                            "filename": "ar-collection-policy.pdf",
+                            "section_title": "Collections",
+                            "page_start": 2,
+                            "excerpt": "Send reminder at 15 days overdue.",
+                        }
+                    ],
+                    "supporting_documents": [
+                        {
+                            "doc_id": "doc-policy-1",
+                            "filename": "ar-collection-policy.pdf",
+                            "file_type": "pdf",
+                            "sections": ["Collections"],
+                            "pages": [2],
+                        }
+                    ],
+                    "retrieval_mode": "hybrid",
+                    "retrieved_chunks_count": 1,
+                },
+            )
         return httpx.Response(
             200,
             json={
-                "answer": "Collections start at 15 days overdue.",
-                "chunks": [
+                "query": "overdue invoice policy",
+                "mode": "hybrid",
+                "reranked": True,
+                "total_results": 1,
+                "results": [
                     {
                         "chunk_id": "chk-1",
-                        "document_id": "doc-policy-1",
-                        "document_title": "AR Collection Policy",
-                        "source_uri": "kb://policies/ar",
-                        "content": "Send reminder at 15 days overdue.",
+                        "doc_id": "doc-policy-1",
+                        "filename": "ar-collection-policy.pdf",
+                        "file_type": "pdf",
+                        "text": "Send reminder at 15 days overdue.",
                         "score": 0.91,
-                        "metadata": {"page": 2},
+                        "section_title": "Collections",
+                        "page_start": 2,
                     }
                 ],
-                "total_matches": 1,
             },
         )
 
@@ -148,12 +181,12 @@ async def test_knowledge_tools_preserve_citations_and_flag_gaps(
         )
         doc_data = doc_res.model_dump()
         assert doc_data["insufficient_evidence"] is False
-        assert doc_data["chunks"][0]["document_id"] == "doc-policy-1"
+        assert doc_data["results"][0]["doc_id"] == "doc-policy-1"
 
         policy_res = await registry.execute(
             "get_company_policy", {"policy_topic": "collections"}, ctx
         )
-        assert policy_res.model_dump()["citations"][0]["chunk_id"] == "chk-1"
+        assert policy_res.model_dump()["citations"][0]["doc_id"] == "doc-policy-1"
 
 
 async def test_tool_invalid_arguments_and_unknown_tool(db_session: AsyncSession) -> None:

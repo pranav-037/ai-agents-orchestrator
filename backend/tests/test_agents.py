@@ -87,18 +87,20 @@ async def test_research_agent_preserves_citations(db_session: AsyncSession) -> N
         return httpx.Response(
             200,
             json={
-                "answer": "Net 30 policy",
-                "chunks": [
+                "query": "Company policy regarding: payment policy",
+                "sufficient_evidence": True,
+                "direct_answer": "Net 30 policy",
+                "citations": [
                     {
-                        "chunk_id": "c-1",
-                        "document_id": "d-1",
-                        "document_title": "Payment Policy",
-                        "source_uri": "kb://payment",
-                        "content": "Net 30",
-                        "score": 0.9,
+                        "citation_id": 1,
+                        "doc_id": "d-1",
+                        "filename": "payment-policy.pdf",
+                        "section_title": "Terms",
+                        "excerpt": "Net 30",
                     }
                 ],
-                "total_matches": 1,
+                "retrieval_mode": "hybrid",
+                "retrieved_chunks_count": 1,
             },
         )
 
@@ -120,7 +122,7 @@ async def test_research_agent_preserves_citations(db_session: AsyncSession) -> N
         res = out["research_results"]
         assert res.insufficient_evidence is False
         assert len(res.citations) == 1
-        assert res.citations[0]["document_id"] == "d-1"
+        assert res.citations[0]["doc_id"] == "d-1"
 
 
 async def test_database_report_and_action_agents_independently(

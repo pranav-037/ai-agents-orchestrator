@@ -109,6 +109,7 @@ class ToolContext:
     run_id: uuid.UUID | None = None
     approval_granted: bool = False
     correlation_id: str | None = None
+    knowledge_bearer_token: str | None = None
     session_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 

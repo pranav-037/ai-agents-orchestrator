@@ -6,7 +6,7 @@ from app.tools.base import ToolError
 
 
 class ReportAgent:
-    """Combines database and research results into a validated structured report."""
+    """Combines database and research results into a validated multi-source report."""
 
     name = "report_agent"
 
@@ -15,32 +15,30 @@ class ReportAgent:
         res_res = state.get("research_results")
         plan = state.get("task_plan")
 
-        findings: list[str] = []
+        database_facts: list[str] = []
+        document_evidence: list[str] = []
         metrics: dict[str, Any] = {}
         citations: list[dict[str, Any]] = []
         evidence_gaps: list[str] = []
 
         if db_res is not None:
-            findings.append(db_res.summary)
+            database_facts.append(db_res.summary)
             metrics.update(db_res.metrics)
             for cust in db_res.top_customers:
-                findings.append(
+                database_facts.append(
                     f"Customer {cust.get('customer_name')}: "
                     f"outstanding=${cust.get('outstanding_amount')}, "
                     f"overdue_invoices={cust.get('overdue_invoice_count')}"
                 )
 
         if res_res is not None:
-            findings.append(res_res.summary)
+            document_evidence.append(res_res.summary)
             citations.extend(res_res.citations)
             if res_res.insufficient_evidence:
                 evidence_gaps.extend(
                     res_res.evidence_gaps
                     or ["Insufficient enterprise policy evidence retrieved."]
                 )
-
-        if not findings:
-            findings.append("No upstream database or research findings were available.")
 
         current_calls = state.get("tool_call_count", 0)
         max_calls = state.get("max_tool_calls", 15)
@@ -51,7 +49,9 @@ class ReportAgent:
                 {
                     "title": "Accounts Receivable & Policy Compliance Report",
                     "objective": plan.goal if plan else state["user_request"][:300],
-                    "findings": findings,
+                    "database_facts": database_facts,
+                    "document_evidence": document_evidence,
+                    "findings": database_facts + document_evidence,
                     "metrics": metrics,
                     "citations": citations,
                     "evidence_gaps": evidence_gaps,

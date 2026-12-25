@@ -30,27 +30,68 @@ async def run_demo() -> None:
 
     session_factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
 
-    def _knowledge_transport(_request: httpx.Request) -> httpx.Response:
+    def _knowledge_transport(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/api/v1/generate"):
+            return httpx.Response(
+                200,
+                json={
+                    "query": "Company policy regarding: payment policy",
+                    "sufficient_evidence": True,
+                    "direct_answer": (
+                        "Standard payment terms are Net 30. Reminders are sent at 15+ days overdue."
+                    ),
+                    "step_by_step_instructions": ["Send payment reminder at 15 days overdue."],
+                    "citations": [
+                        {
+                            "citation_id": 1,
+                            "doc_id": "doc-payment-policy",
+                            "filename": "enterprise-payment-policy.pdf",
+                            "section_title": "Overdue Follow-Up",
+                            "section_path": ["Finance", "Overdue Follow-Up"],
+                            "page_start": 3,
+                            "page_end": 3,
+                            "excerpt": (
+                                "Invoices are Net 30. Send polite payment reminders "
+                                "at 15 days overdue."
+                            ),
+                        }
+                    ],
+                    "warnings": [],
+                    "supporting_documents": [
+                        {
+                            "doc_id": "doc-payment-policy",
+                            "filename": "enterprise-payment-policy.pdf",
+                            "file_type": "pdf",
+                            "sections": ["Overdue Follow-Up"],
+                            "pages": [3],
+                        }
+                    ],
+                    "retrieval_mode": "hybrid",
+                    "retrieved_chunks_count": 1,
+                },
+            )
         return httpx.Response(
             200,
             json={
-                "answer": (
-                    "Standard payment terms are Net 30. Reminders are sent at 15+ days overdue."
-                ),
-                "chunks": [
+                "query": "payment policy",
+                "mode": "hybrid",
+                "reranked": True,
+                "total_results": 1,
+                "results": [
                     {
                         "chunk_id": "pol-pay-01",
-                        "document_id": "doc-payment-policy",
-                        "document_title": "Enterprise Payment & Collections Policy",
-                        "source_uri": "kb://policies/payment-policy",
-                        "content": (
+                        "doc_id": "doc-payment-policy",
+                        "filename": "enterprise-payment-policy.pdf",
+                        "file_type": "pdf",
+                        "text": (
                             "Invoices are Net 30. Send polite payment reminders at 15 days overdue."
                         ),
                         "score": 0.94,
-                        "metadata": {"section": "Overdue Follow-Up"},
+                        "section_title": "Overdue Follow-Up",
+                        "page_start": 3,
+                        "page_end": 3,
                     }
                 ],
-                "total_matches": 1,
             },
         )
 
